@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบจัดโต๊ะเรียน</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: sans-serif;
+      background: #edf1f5;
+    }
+
+    .app {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      width: 260px;
+      background: white;
+      padding: 20px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.15);
+      z-index: 10;
+    }
+
+    h2 {
+      margin-top: 0;
+    }
+
+    input, button {
+      width: 100%;
+      padding: 12px;
+      margin-top: 10px;
+      border-radius: 10px;
+      font-size: 16px;
+    }
+
+    input {
+      border: 1px solid #ccc;
+    }
+
+    button {
+      border: none;
+      color: white;
+      cursor: pointer;
+    }
+
+    .save {
+      background: #4f8cff;
+    }
+
+    .clear {
+      background: #e74c3c;
+    }
+
+    .main {
+      flex: 1;
+      padding: 20px;
+      overflow: auto;
+    }
+
+    .room {
+      width: 900px;
+      height: 600px;
+      background: white;
+      border: 4px solid #333;
+      border-radius: 16px;
+      position: relative;
+      margin: auto;
+      touch-action: none;
+    }
+
+    .board {
+      position: absolute;
+      top: 20px;
+      left: 150px;
+      width: 600px;
+      height: 60px;
+      background: #222;
+      color: white;
+      text-align: center;
+      line-height: 60px;
+      border-radius: 12px;
+      font-size: 24px;
+      font-weight: bold;
+    }
+
+    .desk {
+      width: 90px;
+      height: 60px;
+      background: #4f8cff;
+      color: white;
+      border-radius: 12px;
+      position: absolute;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+      user-select: none;
+      cursor: grab;
+      touch-action: none;
+      font-size: 14px;
+    }
+
+    .desk-name {
+      font-size: 12px;
+      color: #ffe600;
+      margin-top: 3px;
+      max-width: 80px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .selected {
+      outline: 4px solid #ffcc00;
+    }
+
+    @media (max-width: 768px) {
+      .app {
+        flex-direction: column;
+      }
+
+      .sidebar {
+        width: 100%;
+        height: auto;
+      }
+
+      .main {
+        padding: 10px;
+      }
+
+      .room {
+        width: 900px;
+        height: 600px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="app">
+
+  <div class="sidebar">
+    <h2>ลงชื่อโต๊ะ</h2>
+
+    <p id="selectedText">ยังไม่ได้เลือกโต๊ะ</p>
+
+    <input type="text" id="nameInput" placeholder="กรอกชื่อ">
+
+    <button class="save" onclick="saveName()">บันทึกชื่อ</button>
+    <button class="clear" onclick="clearName()">ล้างชื่อโต๊ะนี้</button>
+    <button class="clear" onclick="resetAll()">รีเซ็ตทั้งหมด</button>
+
+    <p style="font-size:13px;color:#555;">
+      วิธีใช้: กดโต๊ะเพื่อเลือก / ลากโต๊ะเพื่อจัดตำแหน่ง
+    </p>
+  </div>
+
+  <div class="main">
+    <div class="room" id="room">
+      <div class="board">กระดาน</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const room = document.getElementById("room");
+  const selectedText = document.getElementById("selectedText");
+  const nameInput = document.getElementById("nameInput");
+
+  let currentDesk = null;
+  let draggingDesk = null;
+  let offsetX = 0;
+  let offsetY = 0;
+  let moved = false;
+
+  for (let i = 1; i <= 30; i++) {
+    createDesk(i);
+  }
+
+  function createDesk(number) {
+    const desk = document.createElement("div");
+    desk.className = "desk";
+    desk.dataset.number = number;
+
+    desk.innerHTML = `
+      <div>โต๊ะ ${number}</div>
+      <div class="desk-name">ว่าง</div>
+    `;
+
+    const savedX = localStorage.getItem(`desk${number}_x`);
+    const savedY = localStorage.getItem(`desk${number}_y`);
+    const savedName = localStorage.getItem(`desk${number}_name`);
+
+    if (savedX && savedY) {
+      desk.style.left = savedX + "px";
+      desk.style.top = savedY + "px";
+    } else {
+      const col = (number - 1) % 6;
+      const row = Math.floor((number - 1) / 6);
+
+      desk.style.left = (80 + col * 130) + "px";
+      desk.style.top = (120 + row * 85) + "px";
+    }
+
+    if (savedName) {
+      desk.querySelector(".desk-name").innerText = savedName;
+    }
+
+    desk.addEventListener("pointerdown", startDrag);
+
+    room.appendChild(desk);
+  }
+
+  function selectDesk(desk) {
+    document.querySelectorAll(".desk").forEach(d => {
+      d.classList.remove("selected");
+    });
+
+    desk.classList.add("selected");
+    currentDesk = desk;
+
+    const number = desk.dataset.number;
+    const name = localStorage.getItem(`desk${number}_name`) || "";
+
+    selectedText.innerText = `เลือกโต๊ะ ${number}`;
+    nameInput.value = name;
+  }
+
+  function startDrag(e) {
+    draggingDesk = e.currentTarget;
+    moved = false;
+
+    selectDesk(draggingDesk);
+
+    const rect = draggingDesk.getBoundingClientRect();
+
+    offsetX = e.clientX - rect.left;
+    offsetY = e.clientY - rect.top;
+
+    draggingDesk.setPointerCapture(e.pointerId);
+
+    draggingDesk.addEventListener("pointermove", drag);
+    draggingDesk.addEventListener("pointerup", stopDrag);
+  }
+
+  function drag(e) {
+    if (!draggingDesk) return;
+
+    moved = true;
+
+    const roomRect = room.getBoundingClientRect();
+
+    let x = e.clientX - roomRect.left - offsetX;
+    let y = e.clientY - roomRect.top - offsetY;
+
+    x = Math.max(0, Math.min(x, room.clientWidth - draggingDesk.clientWidth));
+    y = Math.max(0, Math.min(y, room.clientHeight - draggingDesk.clientHeight));
+
+    draggingDesk.style.left = x + "px";
+    draggingDesk.style.top = y + "px";
+  }
+
+  function stopDrag(e) {
+    if (!draggingDesk) return;
+
+    const number = draggingDesk.dataset.number;
+
+    localStorage.setItem(`desk${number}_x`, parseInt(draggingDesk.style.left));
+    localStorage.setItem(`desk${number}_y`, parseInt(draggingDesk.style.top));
+
+    draggingDesk.removeEventListener("pointermove", drag);
+    draggingDesk.removeEventListener("pointerup", stopDrag);
+
+    draggingDesk = null;
+  }
+
+  function saveName() {
+    if (!currentDesk) {
+      alert("กรุณาเลือกโต๊ะก่อน");
+      return;
+    }
+
+    const number = currentDesk.dataset.number;
+    const name = nameInput.value.trim();
+
+    if (name === "") {
+      alert("กรุณากรอกชื่อ");
+      return;
+    }
+
+    currentDesk.querySelector(".desk-name").innerText = name;
+    localStorage.setItem(`desk${number}_name`, name);
+  }
+
+  function clearName() {
+    if (!currentDesk) {
+      alert("กรุณาเลือกโต๊ะก่อน");
+      return;
+    }
+
+    const number = currentDesk.dataset.number;
+
+    currentDesk.querySelector(".desk-name").innerText = "ว่าง";
+    nameInput.value = "";
+
+    localStorage.removeItem(`desk${number}_name`);
+  }
+
+  function resetAll() {
+    const confirmReset = confirm("ต้องการรีเซ็ตชื่อและตำแหน่งโต๊ะทั้งหมดใช่ไหม?");
+
+    if (confirmReset) {
+      localStorage.clear();
+      location.reload();
+    }
+  }
+</script>
+
+</body>
+</html>
